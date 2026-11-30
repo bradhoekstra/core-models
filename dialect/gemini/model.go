@@ -189,14 +189,20 @@ func (m *baseModel) convert(res *genai.GenerateContentResponse) *llm.Response {
 	case len(res.Candidates) > 0 && res.Candidates[0] != nil:
 		c := res.Candidates[0]
 		r.GroundingMetadata = c.GroundingMetadata
-		r.FinishReason = c.FinishReason
+		// FINISH_REASON_UNSPECIFIED is the enum's zero, not a finish: a
+		// chunk that carries it has not finished, so it reads as no reason.
+		reason := c.FinishReason
+		if reason == genai.FinishReasonUnspecified {
+			reason = ""
+		}
+		r.FinishReason = reason
 		r.CitationMetadata = c.CitationMetadata
 		r.AvgLogprobs = c.AvgLogprobs
 		r.LogprobsResult = c.LogprobsResult
-		if (c.Content != nil && len(c.Content.Parts) > 0) || c.FinishReason == genai.FinishReasonStop {
+		if (c.Content != nil && len(c.Content.Parts) > 0) || reason == genai.FinishReasonStop {
 			r.Content = c.Content
 		} else {
-			r.ErrorCode = string(c.FinishReason)
+			r.ErrorCode = string(reason)
 			r.ErrorMessage = c.FinishMessage
 		}
 	case res.PromptFeedback != nil:
