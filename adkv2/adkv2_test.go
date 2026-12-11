@@ -59,18 +59,28 @@ var (
 
 // clearDropped zeroes the named fields of the struct v points at, so a
 // round trip is compared on the fields the conversions carry.
-func clearDropped(v any, dropped map[string]bool) {
+func clearDropped(t *testing.T, v any, dropped map[string]bool) {
+	t.Helper()
 	s := reflect.ValueOf(v).Elem()
-	for name := range dropped {
-		s.FieldByName(name).SetZero()
+	for name, ok := range dropped {
+		if !ok {
+			continue
+		}
+		f := s.FieldByName(name)
+		if !f.IsValid() {
+			t.Fatalf("clearDropped: %s has no field %q", s.Type(), name)
+		}
+		f.SetZero()
 	}
 }
 
 func assertSameFields(t *testing.T, adk, mirror reflect.Type, skip map[string]bool) {
 	t.Helper()
 	seen := map[string]bool{}
+	skipped := map[string]bool{}
 	for f := range adk.Fields() {
 		if skip[f.Name] {
+			skipped[f.Name] = true
 			continue
 		}
 		seen[f.Name] = true
@@ -81,6 +91,11 @@ func assertSameFields(t *testing.T, adk, mirror reflect.Type, skip map[string]bo
 		}
 		if m.Type != f.Type {
 			t.Errorf("%s.%s is %s, mirror has %s", adk, f.Name, f.Type, m.Type)
+		}
+	}
+	for name, ok := range skip {
+		if ok && !skipped[name] {
+			t.Errorf("skip entry %q does not exist on %s", name, adk)
 		}
 	}
 	for f := range mirror.Fields() {
@@ -132,7 +147,7 @@ func TestResponseRoundTripsThroughBothDirections(t *testing.T) {
 	if got.CacheMetadata != nil {
 		t.Errorf("CacheMetadata = %v, want nil: it has no counterpart", got.CacheMetadata)
 	}
-	clearDropped(adk, responseDropped)
+	clearDropped(t, adk, responseDropped)
 	if !reflect.DeepEqual(got, adk) {
 		t.Errorf("ADK → llm → ADK lost something besides the dropped fields:\n got %+v\nwant %+v", got, adk)
 	}
@@ -149,7 +164,7 @@ func TestRequestRoundTripDropsOnlyToolsAndContextCache(t *testing.T) {
 		t.Errorf("context-cache fields = %v, %v, %d, want zero: they have no counterpart",
 			got.CacheConfig, got.CacheMetadata, got.PreviousPromptTokenCount)
 	}
-	clearDropped(adk, requestDropped)
+	clearDropped(t, adk, requestDropped)
 	if !reflect.DeepEqual(got, adk) {
 		t.Errorf("ADK → llm → ADK lost something besides the dropped fields:\n got %+v\nwant %+v", got, adk)
 	}
